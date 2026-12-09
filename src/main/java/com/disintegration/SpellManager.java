@@ -38,7 +38,7 @@ public final class SpellManager {
             }
         }
 
-        ActiveCast cast = new ActiveCast(caster.getId(), target.getId(), target);
+        ActiveCast cast = new ActiveCast(caster.getId(), target);
         casts.add(cast);
         playSound(level, target, SoundEvents.AMETHYST_BLOCK_CHIME, 0.85F, 0.68F);
 
@@ -76,12 +76,15 @@ public final class SpellManager {
     }
 
     private static void playSound(ServerLevel level, LivingEntity target, SoundEvent sound, float volume, float pitch) {
+        if (target.level() != level) {
+            return;
+        }
         Vec3 position = target.position();
         level.playSound(null, position.x, position.y, position.z, sound, SoundSource.PLAYERS, volume, pitch);
     }
 
     private static void applyDamage(ServerLevel level, LivingEntity target, float fraction, boolean finalStrike) {
-        if (!target.isAlive() || target.isDeadOrDying()) {
+        if (target.level() != level || !target.isAlive() || target.isDeadOrDying()) {
             return;
         }
 
@@ -106,7 +109,7 @@ public final class SpellManager {
         private final LivingEntity target;
         private int age;
 
-        private ActiveCast(int casterId, int targetId, LivingEntity target) {
+        private ActiveCast(int casterId, LivingEntity target) {
             this.casterId = casterId;
             this.target = target;
         }
@@ -118,10 +121,13 @@ public final class SpellManager {
                 case 31 -> playSound(level, target, SoundEvents.EVOKER_PREPARE_ATTACK, 0.75F, 0.62F);
                 case 39 -> playSound(level, target, SoundEvents.WARDEN_SONIC_CHARGE, 0.5F, 0.8F);
                 case 45 -> playSound(level, target, SoundEvents.EVOKER_CAST_SPELL, 1.0F, 0.62F);
-                case 50 -> playSound(level, target, SoundEvents.END_PORTAL_SPAWN, 0.52F, 0.88F);
+                case 50 -> {
+                    playSound(level, target, SoundEvents.END_PORTAL_SPAWN, 0.42F, 0.88F);
+                    playSound(level, target, SoundEvents.WARDEN_SONIC_BOOM, 0.58F, 0.86F);
+                }
                 case 54 -> applyDamage(level, target, 0.12F, false);
                 case 65 -> {
-                    playSound(level, target, SoundEvents.AMETHYST_BLOCK_CHIME, 0.55F, 1.0F);
+                    playSound(level, target, SoundEvents.AMETHYST_BLOCK_RESONATE, 0.48F, 0.92F);
                     applyDamage(level, target, 0.16F, false);
                 }
                 case 76 -> applyDamage(level, target, 0.2F, true);

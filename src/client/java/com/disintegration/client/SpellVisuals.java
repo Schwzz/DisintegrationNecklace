@@ -25,7 +25,7 @@ import static com.disintegration.DisintegrationMod.MOD_ID;
 
 public final class SpellVisuals {
     private static final long TICK_NANOS = 50_000_000L;
-    private static final float LIFETIME_TICKS = 94.0F;
+    private static final float LIFETIME_TICKS = 92.0F;
     private static final Identifier SIGIL_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "textures/effect/magic_sigil.png");
     private static final Identifier BEAM_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "textures/effect/beam_flow.png");
     private static final Identifier SHARD_TEXTURE = Identifier.fromNamespaceAndPath(MOD_ID, "textures/effect/disintegration_shard.png");
@@ -70,7 +70,10 @@ public final class SpellVisuals {
             if (effect.level != currentLevel || effect.targetId != entityId || effect.protectedTarget) {
                 continue;
             }
-            progress = Math.max(progress, smoothstep((effect.ageTicks(now) - 42.0F) / 36.0F));
+            float age = effect.ageTicks(now);
+            float dissolve = smoothstep((age - 42.0F) / 34.0F);
+            float shimmer = (float) Math.sin(age * 1.7F + entityId * 0.73F) * 0.035F * dissolve * (1.0F - dissolve);
+            progress = Math.max(progress, Math.max(0.0F, Math.min(1.0F, dissolve + shimmer)));
         }
         return progress;
     }
@@ -144,22 +147,32 @@ public final class SpellVisuals {
             float age
     ) {
         float formation = 0.16F + 0.84F * smoothstep(age / 34.0F);
-        float fade = 1.0F - smoothstep((age - 77.0F) / 15.0F);
+        float fade = 1.0F - smoothstep((age - 78.0F) / 12.0F);
         float pulse = 0.82F + 0.18F * (float) Math.sin(age * 0.34F);
         float strength = formation * fade * pulse;
         Vec3 sourceCenter = origin.add(axis.scale(0.72));
         Vec3 middleCenter = mix(sourceCenter, target, 0.5F);
+        Vec3 targetCenter = target.add(axis.scale(0.028));
 
-        drawSeal(pose, buffer, sourceCenter, axis, right, up, 1.22F, age * 0.045F, strength, 255, 222, 146);
-        drawSeal(pose, buffer, sourceCenter, axis, right, up, 0.86F, age * -0.071F, strength * 0.82F, 248, 249, 255);
-        drawSeal(pose, buffer, sourceCenter, axis, right, up, 0.53F, age * 0.11F, strength * 0.72F, 193, 143, 255);
+        drawSeal(pose, buffer, sourceCenter.add(axis.scale(0.022)), axis, right, up, 1.22F, age * 0.045F, strength, 255, 222, 146);
+        drawSeal(pose, buffer, sourceCenter.add(axis.scale(0.014)), axis, right, up, 0.86F, age * -0.071F, strength * 0.82F, 248, 249, 255);
+        drawSeal(pose, buffer, sourceCenter.add(axis.scale(0.006)), axis, right, up, 0.53F, age * 0.11F, strength * 0.72F, 193, 143, 255);
 
-        drawSeal(pose, buffer, target, axis, right, up, 1.03F, age * -0.038F, strength * 0.92F, 255, 232, 171);
-        drawSeal(pose, buffer, target, axis, right, up, 0.72F, age * 0.064F, strength * 0.78F, 250, 250, 255);
-        drawSeal(pose, buffer, target, axis, right, up, 0.44F, age * -0.095F, strength * 0.7F, 199, 155, 255);
+        drawSeal(pose, buffer, targetCenter.add(axis.scale(0.022)), axis, right, up, 1.03F, age * -0.038F, strength * 0.92F, 255, 232, 171);
+        drawSeal(pose, buffer, targetCenter.add(axis.scale(0.014)), axis, right, up, 0.72F, age * 0.064F, strength * 0.78F, 250, 250, 255);
+        drawSeal(pose, buffer, targetCenter.add(axis.scale(0.006)), axis, right, up, 0.44F, age * -0.095F, strength * 0.7F, 199, 155, 255);
 
         float middleStrength = strength * smoothstep((age - 9.0F) / 14.0F) * (1.0F - smoothstep((age - 68.0F) / 9.0F));
-        drawSeal(pose, buffer, middleCenter, axis, right, up, 0.88F, age * 0.055F, middleStrength * 0.78F, 255, 244, 210);
+        drawSeal(pose, buffer, middleCenter.add(axis.scale(0.014)), axis, right, up, 0.88F, age * 0.055F, middleStrength * 0.78F, 255, 244, 210);
+
+        float impact = smoothstep((age - 48.0F) / 4.0F) * (1.0F - smoothstep((age - 83.0F) / 8.0F));
+        if (impact > 0.005F) {
+            float rippleSize = 0.32F + Math.max(0.0F, age - 50.0F) * 0.022F;
+            drawSeal(pose, buffer, targetCenter.add(axis.scale(0.035)), axis, right, up,
+                    rippleSize, age * 0.13F, impact * 0.55F, 255, 248, 224);
+            drawSeal(pose, buffer, targetCenter.add(axis.scale(0.045)), axis, right, up,
+                    rippleSize * 0.62F, age * -0.17F, impact * 0.32F, 203, 152, 255);
+        }
     }
 
     private static void drawSeal(
@@ -192,8 +205,8 @@ public final class SpellVisuals {
             Vec3 up,
             float age
     ) {
-        float appear = smoothstep((age - 34.0F) / 9.0F);
-        float fade = 1.0F - smoothstep((age - 77.0F) / 15.0F);
+        float appear = smoothstep((age - 36.0F) / 10.0F);
+        float fade = 1.0F - smoothstep((age - 78.0F) / 12.0F);
         float strength = appear * fade * (0.84F + 0.16F * (float) Math.sin(age * 0.72F));
         if (strength <= 0.005F) {
             return;
@@ -202,9 +215,18 @@ public final class SpellVisuals {
         Vec3 start = origin.add(axis.scale(0.76));
         Vec3 end = mix(start, target, smoothstep((age - 34.0F) / 8.0F));
         float spin = age * 0.09F;
-        emitTube(buffer, pose, start, end, right, up, 0.68, spin, 178, 122, 255, toAlpha(strength * 0.38F));
-        emitTube(buffer, pose, start, end, right, up, 0.37, -spin * 1.35F, 255, 212, 119, toAlpha(strength * 0.62F));
-        emitTube(buffer, pose, start, end, right, up, 0.16, spin * 1.8F, 255, 255, 255, toAlpha(strength));
+        emitTube(buffer, pose, start, end, right, up, 0.76, spin, 170, 112, 248, toAlpha(strength * 0.27F));
+        emitTube(buffer, pose, start, end, right, up, 0.46, -spin * 1.35F, 255, 205, 111, toAlpha(strength * 0.48F));
+        emitTube(buffer, pose, start, end, right, up, 0.22, spin * 1.8F, 255, 249, 222, toAlpha(strength * 0.82F));
+        emitTube(buffer, pose, start, end, right, up, 0.10, -spin * 2.1F, 255, 255, 255, toAlpha(strength * 0.72F));
+
+        for (int i = 0; i < 4; i++) {
+            float alongBeam = (age * 0.06F + i * 0.25F) % 1.0F;
+            float pulse = strength * (0.24F + 0.24F * (0.5F + 0.5F * (float) Math.sin(age * 0.45F + i * 2.0F)));
+            Vec3 pulseCenter = mix(start, end, alongBeam);
+            emitQuad(buffer, pose, pulseCenter, axis, right, up, 0.12F, age * 0.21F + i,
+                    255, 247, 220, toAlpha(pulse * 0.78F));
+        }
     }
 
     private static void emitTube(
@@ -268,21 +290,60 @@ public final class SpellVisuals {
             }
         }
 
-        float fragments = smoothstep((age - 42.0F) / 10.0F) * (1.0F - smoothstep((age - 78.0F) / 14.0F));
-        int fragmentAlpha = toAlpha(fragments * 0.9F);
-        if (fragmentAlpha <= 0) {
-            return;
+        float fragments = smoothstep((age - 42.0F) / 9.0F) * (1.0F - smoothstep((age - 88.0F) / 4.0F));
+        if (fragments > 0.005F) {
+            for (int i = 0; i < 24; i++) {
+                double vertical = 1.0 - 2.0 * ((i + 0.5) / 24.0);
+                double ringRadius = Math.sqrt(1.0 - vertical * vertical);
+                double angle = i * 2.399963229728653 + age * 0.035;
+                Vec3 direction = right.scale(Math.cos(angle) * ringRadius)
+                        .add(up.scale(Math.sin(angle) * ringRadius))
+                        .add(axis.scale(vertical))
+                        .normalize();
+                double outward = 0.12 + Math.max(0.0, age - 42.0F) * (0.014 + (i % 4) * 0.0025)
+                        + 0.045 * Math.sin(age * 0.28 + i);
+                Vec3 center = target.add(direction.scale(outward));
+                double axisAlignment = direction.x * axis.x + direction.y * axis.y + direction.z * axis.z;
+                Vec3 reference = Math.abs(axisAlignment) > 0.92 ? right : axis;
+                Vec3 shardRight = direction.cross(reference).normalize();
+                Vec3 shardUp = shardRight.cross(direction).normalize();
+                int red = 255;
+                int green;
+                int blue;
+                switch (i % 5) {
+                    case 0 -> {
+                        green = 253;
+                        blue = 238;
+                    }
+                    case 1 -> {
+                        green = 224;
+                        blue = 142;
+                    }
+                    case 2 -> {
+                        green = 243;
+                        blue = 203;
+                    }
+                    case 3 -> {
+                        green = 151;
+                        blue = 255;
+                    }
+                    default -> {
+                        green = 214;
+                        blue = 112;
+                    }
+                }
+                float size = 0.075F + (i % 4) * 0.018F;
+                float opacity = fragments * (0.72F + (i % 3) * 0.09F);
+                emitQuad(buffer, pose, center, direction, shardRight, shardUp, size,
+                        age * 0.13F + i * 0.79F, red, green, blue, toAlpha(opacity));
+            }
         }
-        for (int i = 0; i < 18; i++) {
-            double angle = i * 2.399963229728653 + age * 0.12;
-            double radius = 0.16 + Math.max(0.0, age - 42.0F) * 0.014 + (i % 4) * 0.07;
-            double depth = ((i % 5) - 2) * 0.11 + Math.max(0.0, age - 42.0F) * 0.009;
-            Vec3 center = target.add(right.scale(Math.cos(angle) * radius))
-                    .add(up.scale(Math.sin(angle) * radius))
-                    .add(axis.scale(depth));
-            float size = 0.09F + (i % 3) * 0.027F;
-            emitQuad(buffer, pose, center, axis, right, up, size, age * 0.17F + i * 0.7F,
-                    255, i % 2 == 0 ? 232 : 190, i % 3 == 0 ? 255 : 142, fragmentAlpha);
+
+        float burst = smoothstep((age - 74.0F) / 3.0F) * (1.0F - smoothstep((age - 86.0F) / 6.0F));
+        int burstAlpha = toAlpha(burst * 0.58F);
+        if (burstAlpha > 0) {
+            emitQuad(buffer, pose, target.add(axis.scale(0.04)), axis, right, up,
+                    0.18F + burst * 0.62F, age * 0.08F, 255, 250, 234, burstAlpha);
         }
     }
 

@@ -1,5 +1,5 @@
 {
   "item.disintegration.disintegration_necklace": "Disintegration Necklace",
-  "item.disintegration.disintegration_necklace.tooltip": "An ancient rite sleeps inside its violet heart.",
-  "item.disintegration.disintegration_necklace.hint": "Right-click a living target within 48 blocks. One use only."
+  "item.disintegration.disintegration_necklace.tooltip": "A violet relic channels a focused disintegration rite.",
+  "item.disintegration.disintegration_necklace.hint": "Right-click a visible living target within 48 blocks. Consumed only on a successful cast."
 }

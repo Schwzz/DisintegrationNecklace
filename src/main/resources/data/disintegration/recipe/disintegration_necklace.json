@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": "minecraft:amethyst_shard",
+    "E": "minecraft:echo_shard",
+    "N": "minecraft:nether_star"
+  },
+  "pattern": [
+    "AEA",
+    "ENE",
+    "AEA"
+  ],
+  "result": {
+    "id": "disintegration:disintegration_necklace",
+    "count": 1
+  },
+  "show_notification": true
+}
