@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "disintegration",
+  "version": "${version}",
+  "name": "Disintegration Necklace",
+  "description": "A one-use arcane relic that unleashes a cinematic disintegration rite.",
+  "authors": ["swartzz"],
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.disintegration.DisintegrationMod"],
+    "client": ["com.disintegration.client.DisintegrationClient"]
+  },
+  "mixins": [
+    {
+      "config": "disintegration.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
