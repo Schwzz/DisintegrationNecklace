@@ -2,16 +2,17 @@
 
 **Maintainer:** swartzz
 
-Disintegration Necklace is a Fabric mod for Minecraft 26.3 that adds an epic, single-stack magical relic. Its use begins a server-authoritative spell sequence with animated sigils, a layered beam, luminous fragments, and a gradual target shrink.
+Disintegration Necklace is a Fabric mod for Minecraft 26.3 that adds an epic, single-stack magical relic. Its use begins a server-authoritative holy-light strike centered on the selected target's bounding-box footprint, with enormous overhead seals, a descending vertical pillar, a localized impact, and progressive luminous disintegration.
 
 ## Features
 
 - Original pixel-art textures for the necklace and spell effects.
-- A 48-block, line-of-sight target check for living entities.
-- A staged spell with rotating magical seals, a textured energy beam, and white, gold, and violet disintegration fragments.
-- Server-side damage and duplicate-cast prevention, with spell visuals synchronized to nearby clients.
-- Targets with at least 200 maximum health are protected from the lethal final strike; the spell cannot reduce them below 1 health.
-- Distinct vanilla sound cues mark activation, formation, charging, release, impact, disintegration, and aftermath.
+- A 48-block, line-of-sight target check for living entities; the impact point is locked to the selected entity's bounding-box center and feet, never to the caster's facing direction.
+- Expansive, layered overhead seals, a warning circle, a descending multi-layer pillar with a brilliant white core, moving light streaks, shockwaves, and white-gold-violet fragments.
+- A 5.5-block-radius vertical impact cylinder extending 48 blocks above the target area. Living-entity bounding boxes are checked against the cylinder; the caster is excluded, and each affected entity is struck once.
+- Server-authoritative damage, impact-target synchronization, duplicate-cast prevention, and gradual disintegration visuals for multiple targets.
+- Entities with at least 200 maximum health cannot be reduced below 1 health by the spell. Terrain is never changed.
+- Transition sounds play once at invocation, seal formation, charge, descent, impact, disintegration, and aftermath.
 
 ## Requirements
 
@@ -44,14 +45,14 @@ A E A
 
 ## How to use it
 
-Hold the necklace and right-click a visible living target within 48 blocks. A wall blocks targeting. If there is no valid target, the cast does not start and the necklace is not consumed. A successful cast consumes the necklace in survival; creative players keep it. A 96-tick cooldown applies after a successful use.
+Hold the necklace and right-click a visible living target within 48 blocks. A wall blocks targeting. The spell locks onto the target's bounding-box center and feet when cast, then forms circles above that impact area and drives a vertical light pillar down from the sky; it never beams horizontally from the player. If there is no valid target or another cast is active, the necklace is not consumed. A successful cast consumes it in survival; creative players keep it. A 96-tick cooldown applies after a successful use.
 
-The spell takes about 4.6 seconds to finish. Damage is applied in stages; ordinary targets receive a lethal final magic strike, while targets with at least 200 maximum health cannot be reduced below 1 health by the spell. The sequence and its damage are controlled by the server.
+The sequence takes about 4.8 seconds. At impact, living entities whose bounding boxes overlap the vertical cylinder each receive one magic strike; the caster cannot be hit. Ordinary targets receive a lethal strike, while targets with at least 200 maximum health take a single non-lethal hit and cannot be reduced below 1 health. The server controls damage and sends the exact affected entity IDs to clients. No blocks are destroyed or modified.
 
 ## Known limitations
 
-- Audio uses distinct vanilla Minecraft sound events; this project does not currently include original sound recordings or generated `.ogg` assets.
-- The mod has not been gameplay-tested in a live Minecraft session.
+- Audio uses distinct vanilla Minecraft sound events at stage transitions; original `.ogg` recordings are not included.
+- The overhaul has not been independently built or gameplay-tested in this editor session.
 - This project does not include Gradle wrapper files. Use the editor's **Compile** action to build and download the mod JAR.
 
 ## Build and download
@@ -62,8 +63,8 @@ The spell takes about 4.6 seconds to finish. Damage is applied in stages; ordina
 
 ## Project structure
 
-- `src/main/java/com/disintegration/` — item registration, targeting, server spell timing, damage, and networking.
-- `src/client/java/com/disintegration/client/` — client spell geometry and synchronized visual effects.
+- `src/main/java/com/disintegration/` — item registration, targeting, server spell timing, cylinder damage, and networking payloads.
+- `src/client/java/com/disintegration/client/` — vertical spell geometry and synchronized multi-target dissolution visuals.
 - `src/client/java/com/disintegration/mixin/client/` — entity render-state lookup and gradual target shrinking.
 - `src/main/resources/assets/disintegration/` — item definition/model, textures, and English localization.
 - `src/main/resources/data/disintegration/` — crafting recipe and recipe-unlock advancement.
