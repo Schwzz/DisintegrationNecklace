@@ -26,8 +26,8 @@ import static com.disintegration.DisintegrationMod.MOD_ID;
 
 public final class SpellVisuals {
     private static final long TICK_NANOS = 50_000_000L;
-    private static final float LIFETIME_TICKS = 96.0F;
-    private static final int IMPACT_TICK = 56;
+    private static final float LIFETIME_TICKS = 82.0F;
+    private static final int IMPACT_TICK = 50;
     private static final double PILLAR_HEIGHT = 48.0;
     private static final int RING_SEGMENTS = 48;
     private static final Vec3 UP = new Vec3(0.0, 1.0, 0.0);
@@ -45,15 +45,18 @@ public final class SpellVisuals {
     private SpellVisuals() {
     }
 
-    public static void begin(int castId, double impactX, double impactY, double impactZ, ClientLevel level) {
+    public static void begin(int castId, long startGameTime, double impactX, double impactY, double impactZ, ClientLevel level) {
         if (level == null) {
             return;
         }
+        long now = System.nanoTime();
+        float ageAtReceive = Math.max(0.0F, (float) (level.getGameTime() - startGameTime));
         EFFECTS.add(new ActiveEffect(
                 level,
                 castId,
                 new Vec3(impactX, impactY, impactZ),
-                System.nanoTime()
+                ageAtReceive,
+                now
         ));
     }
 
@@ -62,13 +65,11 @@ public final class SpellVisuals {
             return;
         }
 
-        long now = System.nanoTime();
         for (ActiveEffect effect : EFFECTS) {
             if (effect.level != level || effect.castId != castId || effect.impacted) {
                 continue;
             }
             effect.impacted = true;
-            effect.impactNanos = now;
             for (int entityId : entityIds) {
                 Entity entity = level.getEntity(entityId);
                 if (entity instanceof LivingEntity living) {
@@ -98,7 +99,11 @@ public final class SpellVisuals {
             if (effect.level != currentLevel || !effect.impacted) {
                 continue;
             }
-            float age = effect.impactAgeTicks(now, 0.0F);
+            float spellAge = effect.ageTicks(now);
+            float age = effect.impactAgeTicks(spellAge);
+            if (age < 0.0F) {
+                continue;
+            }
             for (TargetVisual target : effect.targets) {
                 if (target.entityId != entityId) {
                     continue;
@@ -135,7 +140,7 @@ public final class SpellVisuals {
             }
 
             updateTargets(level, effect.targets);
-            float impactAge = effect.impactAgeTicks(now, age);
+            float impactAge = effect.impactAgeTicks(age);
             Vec3 center = effect.impactPosition;
             List<TargetVisual> targets = effect.targets;
             float visualAge = age;
@@ -171,54 +176,76 @@ public final class SpellVisuals {
             float age,
             float impactAge
     ) {
-        float formation = smoothstep(age / 16.0F);
-        float preFade = 1.0F - smoothstep((age - 82.0F) / 12.0F);
-        float postImpactFade = impactAge < 0.0F ? 1.0F : 1.0F - smoothstep((impactAge - 20.0F) / 24.0F);
-        float pulse = 0.91F + 0.09F * (float) Math.sin(age * 0.27F);
-        float strength = formation * preFade * postImpactFade * pulse;
+        float formation = smoothstep(age / 12.0F);
+        float preFade = 1.0F - smoothstep((age - 67.0F) / 15.0F);
+        float postImpactFade = impactAge < 0.0F ? 1.0F : 1.0F - smoothstep((impactAge - 17.0F) / 13.0F);
+        float charge = smoothstep((age - 24.0F) / 20.0F);
+        float surge = smoothstep((age - 42.0F) / 8.0F);
+        float pulse = 0.90F + 0.10F * (float) Math.sin(age * 0.31F);
+        float intensity = 1.0F + charge * 0.18F + surge * 0.24F;
+        float strength = formation * preFade * postImpactFade * pulse * intensity;
         if (strength <= 0.005F) {
             return;
         }
 
         float expansion = smoothstep(age / 38.0F);
-        double overheadY = anchor.y + 30.0 + Math.sin(age * 0.055F) * 0.42;
+        double overheadY = anchor.y + 30.0 + Math.sin(age * 0.065F) * 0.42;
         Vec3 overhead = new Vec3(anchor.x, overheadY, anchor.z);
         Vec3 upperLayer = new Vec3(anchor.x, overheadY + 0.35, anchor.z);
         Vec3 lowerLayer = new Vec3(anchor.x, overheadY - 0.35, anchor.z);
         Vec3 ground = new Vec3(anchor.x, anchor.y + 0.035, anchor.z);
-        double outerRadius = 9.6 + expansion * 2.4;
+        double outerRadius = 9.8 + expansion * 2.8;
 
         drawSeal(pose, buffer, overhead, UP, EAST, SOUTH, (float) outerRadius, age * 0.018F,
-                strength * 0.9F, 255, 237, 190);
+                strength * 0.92F, 255, 238, 190);
         drawSeal(pose, buffer, upperLayer, UP, EAST, SOUTH, (float) (outerRadius * 0.72), age * -0.031F,
-                strength * 0.78F, 255, 255, 247);
+                strength * 0.82F, 255, 255, 248);
         drawSeal(pose, buffer, lowerLayer, UP, EAST, SOUTH, (float) (outerRadius * 0.47), age * 0.047F,
-                strength * 0.72F, 203, 157, 255);
+                strength * 0.38F, 190, 159, 231);
 
-        drawRing(pose, buffer, upperLayer, outerRadius, 0.075, strength, 255, 221, 139);
-        drawRing(pose, buffer, overhead, outerRadius * 0.74, 0.065, strength * 0.9F, 255, 255, 241);
-        drawRing(pose, buffer, lowerLayer, outerRadius * 0.49, 0.055, strength * 0.82F, 207, 162, 255);
+        drawRing(pose, buffer, upperLayer, outerRadius, 0.085, strength, 255, 224, 143);
+        drawRing(pose, buffer, overhead, outerRadius * 0.82, 0.052, strength * 0.88F, 255, 255, 244);
+        drawRing(pose, buffer, overhead, outerRadius * 0.74, 0.065, strength * 0.92F, 255, 242, 196);
+        drawRing(pose, buffer, lowerLayer, outerRadius * 0.49, 0.055, strength * 0.43F, 198, 169, 233);
         drawRunes(pose, buffer, overhead, outerRadius * 0.88, age, strength);
+        drawRunes(pose, buffer, upperLayer, outerRadius * 0.57, -age * 0.82F, strength * 0.7F);
 
         float warningStrength = strength * (impactAge < 0.0F ? 0.92F : postImpactFade * 0.35F);
-        double groundRadius = 4.8 + expansion * 1.65;
+        double groundRadius = 5.0 + expansion * 1.35;
         drawSeal(pose, buffer, ground, UP, EAST, SOUTH, (float) groundRadius, age * -0.024F,
                 warningStrength, 255, 236, 174);
-        drawRing(pose, buffer, ground, groundRadius, 0.085, warningStrength, 255, 219, 131);
-        drawRing(pose, buffer, ground.add(0.0, 0.012, 0.0), groundRadius * 0.62, 0.055,
-                warningStrength * 0.84F, 248, 248, 255);
+        drawRing(pose, buffer, ground, groundRadius, 0.09, warningStrength, 255, 222, 138);
+        drawRing(pose, buffer, ground.add(0.0, 0.012, 0.0), groundRadius * 0.78, 0.045,
+                warningStrength * 0.72F, 255, 255, 246);
+        drawRing(pose, buffer, ground.add(0.0, 0.018, 0.0), groundRadius * 0.62, 0.055,
+                warningStrength * 0.88F, 248, 236, 198);
         drawRunes(pose, buffer, ground, groundRadius * 0.86, -age * 0.045F, warningStrength * 0.72F);
+        drawRunes(pose, buffer, ground.add(0.0, 0.014, 0.0), groundRadius * 0.48, age * 0.052F,
+                warningStrength * 0.54F);
 
         if (impactAge >= 0.0F) {
             float flash = 1.0F - smoothstep(impactAge / 6.0F);
-            float waveFade = 1.0F - smoothstep(impactAge / 30.0F);
-            double waveRadius = 1.4 + impactAge * 0.34;
+            float waveFade = 1.0F - smoothstep(impactAge / 27.0F);
+            double waveRadius = 1.0 + impactAge * 0.42;
             drawSeal(pose, buffer, ground.add(0.0, 0.025, 0.0), UP, EAST, SOUTH,
-                    2.2F + impactAge * 0.68F, age * 0.11F, flash * 0.88F, 255, 255, 248);
-            drawRing(pose, buffer, ground.add(0.0, 0.028, 0.0), waveRadius, 0.14,
-                    waveFade * 0.82F, 255, 238, 180);
-            drawRing(pose, buffer, ground.add(0.0, 0.034, 0.0), waveRadius * 0.72, 0.075,
-                    waveFade * 0.58F, 206, 157, 255);
+                    2.2F + impactAge * 0.68F, age * 0.11F, flash * 0.9F, 255, 255, 250);
+            drawRing(pose, buffer, ground.add(0.0, 0.028, 0.0), waveRadius, 0.15,
+                    waveFade * 0.86F, 255, 238, 175);
+            drawRing(pose, buffer, ground.add(0.0, 0.034, 0.0), waveRadius * 0.72, 0.08,
+                    waveFade * 0.68F, 255, 255, 243);
+            drawRing(pose, buffer, ground.add(0.0, 0.04, 0.0), waveRadius * 0.42, 0.045,
+                    waveFade * 0.45F, 205, 177, 232);
+
+            for (int i = 0; i < 16; i++) {
+                double angle = i * Math.PI * 2.0 / 16.0;
+                double cosine = Math.cos(angle);
+                double sine = Math.sin(angle);
+                Vec3 radial = new Vec3(cosine, 0.0, sine);
+                Vec3 tangent = new Vec3(sine, 0.0, -cosine);
+                Vec3 rayCenter = ground.add(radial.scale(waveRadius * 0.72)).add(0.0, 0.05, 0.0);
+                emitRect(buffer, pose, rayCenter, UP, tangent, radial, 0.055, 0.55 + impactAge * 0.025,
+                        0.0F, 255, 236, 182, toAlpha(flash * 0.82F));
+            }
         }
     }
 
@@ -229,8 +256,8 @@ public final class SpellVisuals {
             float age,
             float impactAge
     ) {
-        float descent = smoothstep((age - 42.0F) / 14.0F);
-        float afterglow = impactAge < 0.0F ? 1.0F : 1.0F - smoothstep((impactAge - 24.0F) / 17.0F);
+        float descent = smoothstep((age - 36.0F) / 14.0F);
+        float afterglow = impactAge < 0.0F ? 1.0F : 1.0F - smoothstep(impactAge / 24.0F);
         float strength = descent * afterglow;
         if (strength <= 0.005F) {
             return;
@@ -244,19 +271,30 @@ public final class SpellVisuals {
         Vec3 bottom = new Vec3(anchor.x, bottomY, anchor.z);
         float rotation = age * 0.065F;
 
-        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 5.4, rotation,
-                177, 119, 255, toAlpha(strength * 0.27F));
-        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 4.2, -rotation * 1.24F,
-                255, 210, 112, toAlpha(strength * 0.38F));
-        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 3.05, rotation * 1.62F,
-                255, 247, 216, toAlpha(strength * 0.5F));
-        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 1.72, -rotation * 1.94F,
-                255, 255, 255, toAlpha(strength * 0.78F));
-        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 0.72, rotation * 2.3F,
-                255, 255, 255, toAlpha(strength * 0.96F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 5.8, rotation,
+                201, 173, 224, toAlpha(strength * 0.09F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 4.9, -rotation * 1.24F,
+                255, 216, 125, toAlpha(strength * 0.25F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 3.65, rotation * 1.62F,
+                255, 235, 174, toAlpha(strength * 0.38F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 2.35, -rotation * 1.94F,
+                255, 255, 245, toAlpha(strength * 0.58F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 1.08, rotation * 2.3F,
+                255, 255, 255, toAlpha(strength * 0.82F));
+        emitTube(buffer, pose, top, bottom, EAST, SOUTH, 0.46, -rotation * 2.8F,
+                255, 255, 255, toAlpha(strength));
 
         drawDescendingStreaks(buffer, pose, anchor, topY, bottomY, age, strength);
         drawPillarPulses(pose, buffer, anchor, topY, bottomY, age, strength);
+
+        float frontStrength = impactAge < 0.0F
+                ? strength * smoothstep((age - 38.0F) / 12.0F)
+                : afterglow;
+        Vec3 front = new Vec3(anchor.x, bottomY + 0.045, anchor.z);
+        drawRing(pose, buffer, front, 0.72 + descent * 0.38, 0.11, frontStrength,
+                255, 255, 250);
+        drawRing(pose, buffer, front.add(0.0, 0.012, 0.0), 1.4 + descent * 0.62, 0.07,
+                frontStrength * 0.72F, 255, 220, 132);
     }
 
     private static void drawDescendingStreaks(
@@ -273,21 +311,21 @@ public final class SpellVisuals {
             return;
         }
 
-        for (int i = 0; i < 26; i++) {
+        for (int i = 0; i < 30; i++) {
             double angle = i * 2.399963229728653;
-            float phase = (age * 0.105F + i * 0.173F) % 1.0F;
+            float phase = (age * 0.12F + i * 0.173F) % 1.0F;
             double y = topY - height * phase;
-            double radius = 1.65 + (i % 6) * 0.54;
+            double radius = 1.8 + (i % 7) * 0.5;
             double cosine = Math.cos(angle);
             double sine = Math.sin(angle);
             Vec3 center = new Vec3(anchor.x + cosine * radius, y, anchor.z + sine * radius);
             Vec3 normal = new Vec3(cosine, 0.0, sine);
             Vec3 tangent = new Vec3(sine, 0.0, -cosine);
-            int green = i % 3 == 0 ? 255 : 222;
-            int blue = i % 4 == 0 ? 255 : 151;
+            int green = i % 13 == 0 ? 177 : (i % 3 == 0 ? 255 : 231);
+            int blue = i % 13 == 0 ? 226 : (i % 3 == 0 ? 233 : 179);
             emitRect(buffer, pose, center, normal, tangent, UP,
-                    0.045 + (i % 3) * 0.018, 0.32 + (i % 4) * 0.12,
-                    age * 0.12F + i, 255, green, blue, toAlpha(strength * 0.88F));
+                    0.04 + (i % 3) * 0.018, 0.34 + (i % 4) * 0.13,
+                    age * 0.14F + i, 255, green, blue, toAlpha(strength * 0.92F));
         }
     }
 
@@ -306,12 +344,14 @@ public final class SpellVisuals {
         }
 
         for (int i = 0; i < 5; i++) {
-            float phase = (age * 0.052F + i * 0.2F) % 1.0F;
+            float phase = (age * 0.062F + i * 0.2F) % 1.0F;
             double y = topY - height * phase;
             Vec3 pulseCenter = new Vec3(anchor.x, y, anchor.z);
-            float opacity = strength * (0.28F + 0.22F * (float) Math.sin(age * 0.31F + i));
-            drawRing(pose, buffer, pulseCenter, 2.25 + (i % 2) * 0.45, 0.11,
-                    opacity, 255, 242, 196);
+            float opacity = strength * (0.34F + 0.2F * (float) Math.sin(age * 0.34F + i));
+            drawRing(pose, buffer, pulseCenter, 2.1 + (i % 2) * 0.48, 0.12,
+                    opacity, 255, 235, 166);
+            drawRing(pose, buffer, pulseCenter.add(0.0, 0.018, 0.0), 1.32 + (i % 2) * 0.24, 0.055,
+                    opacity * 0.72F, 255, 255, 248);
         }
     }
 
@@ -325,58 +365,82 @@ public final class SpellVisuals {
             return;
         }
 
-        float rise = smoothstep(impactAge / 30.0F);
-        float fade = 1.0F - smoothstep((impactAge - 26.0F) / 12.0F);
+        float rise = smoothstep(impactAge / 24.0F);
+        float buildup = smoothstep(impactAge / 8.0F);
+        float fade = 1.0F - smoothstep((impactAge - 23.0F) / 9.0F);
         for (TargetVisual target : targets) {
             float strength = fade * (target.resilient ? 0.68F : 1.0F);
             if (strength <= 0.005F) {
                 continue;
             }
 
-            for (int i = 0; i < 16; i++) {
+            double baseY = target.center.y - target.height * 0.5 + 0.035;
+            Vec3 base = new Vec3(target.center.x, baseY, target.center.z);
+            drawRing(pose, buffer, base, target.radius * (0.84 + buildup * 0.28) + rise * 0.44,
+                    0.085, strength * 0.82F, 255, 220, 133);
+            drawRing(pose, buffer, base.add(0.0, 0.018, 0.0), target.radius * 0.58 + rise * 0.24,
+                    0.045, strength * 0.62F, 255, 255, 246);
+
+            for (int i = 0; i < 22; i++) {
                 double angle = i * 2.399963229728653 + impactAge * (0.045 + (i % 3) * 0.008);
-                double radius = target.radius * (0.56 + (i % 4) * 0.13) + rise * 0.58;
-                double vertical = ((i % 5) / 4.0) * target.height + rise * (0.45 + (i % 3) * 0.16);
+                double radius = target.radius * (0.45 + (i % 5) * 0.1) + rise * (0.45 + impactAge * 0.04);
+                double vertical = ((i % 6) / 5.0) * target.height
+                        + rise * (0.45 + (i % 4) * 0.13) + impactAge * 0.025;
                 double cosine = Math.cos(angle);
                 double sine = Math.sin(angle);
                 Vec3 center = new Vec3(
                         target.center.x + cosine * radius,
-                        target.center.y - target.height * 0.35 + vertical,
+                        target.center.y - target.height * 0.4 + vertical,
                         target.center.z + sine * radius
                 );
                 Vec3 normal = new Vec3(cosine, 0.0, sine);
                 Vec3 tangent = new Vec3(sine, 0.0, -cosine);
                 int green;
                 int blue;
-                switch (i % 4) {
+                switch (i % 7) {
                     case 0 -> {
                         green = 255;
-                        blue = 245;
+                        blue = 252;
                     }
                     case 1 -> {
-                        green = 211;
-                        blue = 112;
+                        green = 225;
+                        blue = 157;
                     }
                     case 2 -> {
-                        green = 153;
-                        blue = 255;
+                        green = 255;
+                        blue = 218;
+                    }
+                    case 3 -> {
+                        green = 190;
+                        blue = 232;
                     }
                     default -> {
-                        green = 238;
-                        blue = 194;
+                        green = 246;
+                        blue = 192;
                     }
                 }
                 emitRect(buffer, pose, center, normal, tangent, UP,
-                        0.09 + (i % 3) * 0.035, 0.22 + (i % 4) * 0.08,
+                        0.075 + (i % 3) * 0.032, 0.2 + (i % 4) * 0.075,
                         impactAge * 0.13F + i * 0.71F,
-                        255, green, blue, toAlpha(strength * (0.78F + (i % 3) * 0.07F)));
+                        255, green, blue, toAlpha(strength * (0.76F + buildup * 0.16F)));
             }
 
-            float burst = 1.0F - smoothstep(impactAge / 7.0F);
-            if (burst > 0.005F) {
+            float impactFlash = 1.0F - smoothstep(impactAge / 5.0F);
+            if (impactFlash > 0.005F) {
                 emitQuad(buffer, pose, target.center, UP, EAST, SOUTH,
                         (float) (target.radius + impactAge * 0.12F), impactAge * 0.06F,
-                        255, 255, 247, toAlpha(burst * 0.68F));
+                        255, 255, 250, toAlpha(impactFlash * 0.72F));
+            }
+
+            float finalBurst = smoothstep((impactAge - 18.0F) / 5.0F)
+                    * (1.0F - smoothstep((impactAge - 25.0F) / 5.0F));
+            if (finalBurst > 0.005F) {
+                Vec3 burstCenter = target.center.add(0.0, target.height * 0.12, 0.0);
+                emitQuad(buffer, pose, burstCenter, UP, EAST, SOUTH,
+                        (float) (target.radius + 0.42), impactAge * 0.035F,
+                        255, 255, 252, toAlpha(finalBurst * 0.9F));
+                drawRing(pose, buffer, burstCenter, target.radius * 1.8 + 0.35, 0.12,
+                        finalBurst * 0.82F, 255, 224, 139);
             }
         }
     }
@@ -396,8 +460,8 @@ public final class SpellVisuals {
             Vec3 markCenter = new Vec3(center.x + cosine * radius, center.y + 0.018, center.z + sine * radius);
             Vec3 radial = new Vec3(cosine, 0.0, sine);
             Vec3 tangent = new Vec3(sine, 0.0, -cosine);
-            int green = i % 3 == 0 ? 255 : 220;
-            int blue = i % 4 == 0 ? 255 : 146;
+            int green = i % 11 == 0 ? 183 : (i % 3 == 0 ? 255 : 235);
+            int blue = i % 11 == 0 ? 230 : (i % 3 == 0 ? 232 : 184);
             emitRect(buffer, pose, markCenter, UP, tangent, radial,
                     0.075 + (i % 3) * 0.018, 0.24 + (i % 2) * 0.09,
                     (float) angle, 255, green, blue, toAlpha(opacity * 0.88F));
@@ -577,26 +641,25 @@ public final class SpellVisuals {
         private final ClientLevel level;
         private final int castId;
         private final Vec3 impactPosition;
-        private final long startNanos;
+        private final float ageAtReceiveTicks;
+        private final long receivedNanos;
         private final List<TargetVisual> targets = new ArrayList<>();
-        private long impactNanos;
         private boolean impacted;
 
-        private ActiveEffect(ClientLevel level, int castId, Vec3 impactPosition, long startNanos) {
+        private ActiveEffect(ClientLevel level, int castId, Vec3 impactPosition, float ageAtReceiveTicks, long receivedNanos) {
             this.level = level;
             this.castId = castId;
             this.impactPosition = impactPosition;
-            this.startNanos = startNanos;
+            this.ageAtReceiveTicks = ageAtReceiveTicks;
+            this.receivedNanos = receivedNanos;
         }
 
         private float ageTicks(long now) {
-            return (now - this.startNanos) / (float) TICK_NANOS;
+            return this.ageAtReceiveTicks + (now - this.receivedNanos) / (float) TICK_NANOS;
         }
 
-        private float impactAgeTicks(long now, float spellAge) {
-            return this.impacted
-                    ? (now - this.impactNanos) / (float) TICK_NANOS
-                    : spellAge - IMPACT_TICK;
+        private float impactAgeTicks(float spellAge) {
+            return spellAge - IMPACT_TICK;
         }
     }
 

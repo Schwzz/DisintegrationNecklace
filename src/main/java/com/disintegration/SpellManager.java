@@ -14,17 +14,14 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class SpellManager {
-    private static final int SPELL_DURATION_TICKS = 96;
-    private static final int IMPACT_TICK = 56;
+    private static final int SPELL_DURATION_TICKS = 82;
+    private static final int IMPACT_TICK = 50;
     private static final double IMPACT_RADIUS = 5.5;
     private static final double PILLAR_HEIGHT = 48.0;
     private static final double VISUAL_TRACKING_RADIUS = 12.5;
@@ -54,9 +51,9 @@ public final class SpellManager {
         ActiveCast cast = new ActiveCast(castId, caster.getId(), target, impactPosition);
         casts.add(cast);
 
-        playSound(level, impactPosition, SoundEvents.BEACON_ACTIVATE, 0.92F, 0.66F);
         SpellStartPayload payload = new SpellStartPayload(
                 castId,
+                level.getGameTime(),
                 impactPosition.x,
                 impactPosition.y,
                 impactPosition.z
@@ -134,26 +131,11 @@ public final class SpellManager {
         }
     }
 
-    private static void playSound(ServerLevel level, Vec3 position, SoundEvent sound, float volume, float pitch) {
-        level.playSound(
-                null,
-                position.x,
-                position.y,
-                position.z,
-                sound,
-                SoundSource.PLAYERS,
-                volume,
-                pitch
-        );
-    }
-
     private static void impact(ServerLevel level, ActiveCast cast) {
         if (cast.impacted) {
             return;
         }
         cast.impacted = true;
-        playSound(level, cast.impactPosition, SoundEvents.WARDEN_SONIC_BOOM, 1.1F, 0.58F);
-
         Vec3 center = cast.impactPosition;
         AABB searchArea = new AABB(
                 center.x - IMPACT_RADIUS,
@@ -223,15 +205,8 @@ public final class SpellManager {
         }
 
         private void tick(ServerLevel level) {
-            switch (this.age) {
-                case 12 -> playSound(level, this.impactPosition, SoundEvents.ENCHANTMENT_TABLE_USE, 0.62F, 0.64F);
-                case 30 -> playSound(level, this.impactPosition, SoundEvents.WARDEN_SONIC_CHARGE, 0.72F, 0.72F);
-                case 46 -> playSound(level, this.impactPosition, SoundEvents.END_PORTAL_SPAWN, 0.48F, 0.74F);
-                case IMPACT_TICK -> impact(level, this);
-                case 64 -> playSound(level, this.impactPosition, SoundEvents.AMETHYST_BLOCK_RESONATE, 0.76F, 0.82F);
-                case 86 -> playSound(level, this.impactPosition, SoundEvents.BEACON_DEACTIVATE, 0.72F, 0.92F);
-                default -> {
-                }
+            if (this.age == IMPACT_TICK) {
+                impact(level, this);
             }
         }
     }

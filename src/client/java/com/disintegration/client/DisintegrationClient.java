@@ -13,7 +13,7 @@ public final class DisintegrationClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(SpellStartPayload.TYPE, (payload, context) -> {
             ClientLevel level = context.client().level;
             if (level != null) {
-                SpellVisuals.begin(payload.castId(), payload.impactX(), payload.impactY(), payload.impactZ(), level);
+                SpellVisuals.begin(payload.castId(), payload.startGameTime(), payload.impactX(), payload.impactY(), payload.impactZ(), level);
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(SpellImpactPayload.TYPE, (payload, context) -> {

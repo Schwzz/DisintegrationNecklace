@@ -2,6 +2,7 @@ package com.disintegration;
 
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -26,7 +27,8 @@ public final class ModItems {
             new DisintegrationNecklaceItem(new Item.Properties()
                     .setId(NECKLACE_KEY)
                     .stacksTo(1)
-                    .rarity(Rarity.EPIC))
+                    .rarity(Rarity.EPIC)
+                    .component(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true))
     );
 
     private ModItems() {
