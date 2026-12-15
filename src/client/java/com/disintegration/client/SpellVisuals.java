@@ -29,6 +29,8 @@ public final class SpellVisuals {
     private static final int IMPACT_TICK = 50;
     private static final double PILLAR_HEIGHT = 48.0;
     private static final int RING_SEGMENTS = 48;
+    // The center of every effect texture is opaque white; flat shapes sample only that point.
+    private static final float SOLID_UV = 0.5F;
     private static final Vec3 UP = new Vec3(0.0, 1.0, 0.0);
     private static final Vec3 EAST = new Vec3(1.0, 0.0, 0.0);
     private static final Vec3 SOUTH = new Vec3(0.0, 0.0, 1.0);
@@ -263,7 +265,7 @@ public final class SpellVisuals {
                 Vec3 radial = new Vec3(cosine, 0.0, sine);
                 Vec3 tangent = new Vec3(sine, 0.0, -cosine);
                 Vec3 rayCenter = ground.add(radial.scale(waveRadius * 0.72)).add(0.0, 0.05, 0.0);
-                emitRect(buffer, pose, rayCenter, UP, tangent, radial, 0.075, 0.72 + impactAge * 0.04,
+                emitSolidRect(buffer, pose, rayCenter, UP, tangent, radial, 0.075, 0.72 + impactAge * 0.04,
                         0.0F, 255, 236, 182, toAlpha(flash * 0.9F));
             }
         }
@@ -488,7 +490,7 @@ public final class SpellVisuals {
             Vec3 tangent = new Vec3(sine, 0.0, -cosine);
             int green = i % 11 == 0 ? 183 : (i % 3 == 0 ? 255 : 235);
             int blue = i % 11 == 0 ? 230 : (i % 3 == 0 ? 232 : 184);
-            emitRect(buffer, pose, markCenter, UP, tangent, radial,
+            emitSolidRect(buffer, pose, markCenter, UP, tangent, radial,
                     0.075 + (i % 3) * 0.018, 0.24 + (i % 2) * 0.09,
                     (float) angle, 255, green, blue, toAlpha(opacity * 0.88F));
         }
@@ -519,10 +521,10 @@ public final class SpellVisuals {
             Vec3 inner0 = new Vec3(center.x + Math.cos(angle0) * innerRadius, center.y, center.z + Math.sin(angle0) * innerRadius);
             Vec3 inner1 = new Vec3(center.x + Math.cos(angle1) * innerRadius, center.y, center.z + Math.sin(angle1) * innerRadius);
 
-            emitVertex(buffer, pose, outer0, UP, 0.0F, 0.0F, red, green, blue, alpha);
-            emitVertex(buffer, pose, inner0, UP, 0.0F, 1.0F, red, green, blue, alpha);
-            emitVertex(buffer, pose, inner1, UP, 1.0F, 1.0F, red, green, blue, alpha);
-            emitVertex(buffer, pose, outer1, UP, 1.0F, 0.0F, red, green, blue, alpha);
+            emitVertex(buffer, pose, outer0, UP, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+            emitVertex(buffer, pose, inner0, UP, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+            emitVertex(buffer, pose, inner1, UP, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+            emitVertex(buffer, pose, outer1, UP, SOLID_UV, SOLID_UV, red, green, blue, alpha);
         }
     }
 
@@ -632,6 +634,39 @@ public final class SpellVisuals {
         emitVertex(buffer, pose, p1, normal, 1.0F, 1.0F, red, green, blue, alpha);
         emitVertex(buffer, pose, p2, normal, 1.0F, 0.0F, red, green, blue, alpha);
         emitVertex(buffer, pose, p3, normal, 0.0F, 0.0F, red, green, blue, alpha);
+    }
+
+    private static void emitSolidRect(
+            VertexConsumer buffer,
+            PoseStack.Pose pose,
+            Vec3 center,
+            Vec3 normal,
+            Vec3 right,
+            Vec3 up,
+            double halfWidth,
+            double halfHeight,
+            float rotation,
+            int red,
+            int green,
+            int blue,
+            int alpha
+    ) {
+        if (alpha <= 0) {
+            return;
+        }
+
+        double cosine = Math.cos(rotation);
+        double sine = Math.sin(rotation);
+        Vec3 rotatedRight = right.scale(cosine).add(up.scale(sine));
+        Vec3 rotatedUp = up.scale(cosine).add(right.scale(-sine));
+        Vec3 p0 = center.add(rotatedRight.scale(-halfWidth)).add(rotatedUp.scale(-halfHeight));
+        Vec3 p1 = center.add(rotatedRight.scale(halfWidth)).add(rotatedUp.scale(-halfHeight));
+        Vec3 p2 = center.add(rotatedRight.scale(halfWidth)).add(rotatedUp.scale(halfHeight));
+        Vec3 p3 = center.add(rotatedRight.scale(-halfWidth)).add(rotatedUp.scale(halfHeight));
+        emitVertex(buffer, pose, p0, normal, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+        emitVertex(buffer, pose, p1, normal, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+        emitVertex(buffer, pose, p2, normal, SOLID_UV, SOLID_UV, red, green, blue, alpha);
+        emitVertex(buffer, pose, p3, normal, SOLID_UV, SOLID_UV, red, green, blue, alpha);
     }
 
     private static void emitVertex(
