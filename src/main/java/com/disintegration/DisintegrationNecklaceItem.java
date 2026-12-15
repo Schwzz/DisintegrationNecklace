@@ -3,6 +3,7 @@ package com.disintegration;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -61,6 +62,9 @@ public final class DisintegrationNecklaceItem extends Item {
                 maxDistanceSquared
         );
         if (entityHit == null || !(entityHit.getEntity() instanceof LivingEntity target)) {
+            return InteractionResult.PASS;
+        }
+        if (player instanceof ServerPlayer caster && SpellProtection.isProtected(caster, caster.getTeam(), target)) {
             return InteractionResult.PASS;
         }
         if (!SpellManager.start(serverLevel, player, target)) {

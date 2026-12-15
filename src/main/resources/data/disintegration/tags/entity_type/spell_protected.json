@@ -1,0 +1,13 @@
+{
+  "values": [
+    "minecraft:villager",
+    "minecraft:wandering_trader",
+    "minecraft:trader_llama",
+    "minecraft:iron_golem",
+    "minecraft:snow_golem",
+    "minecraft:copper_golem",
+    "minecraft:allay",
+    "minecraft:armor_stand",
+    "minecraft:happy_ghast"
+  ]
+}

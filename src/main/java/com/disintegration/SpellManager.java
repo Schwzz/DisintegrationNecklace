@@ -14,7 +14,13 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -29,6 +35,10 @@ public final class SpellManager {
     private static final double VISUAL_TRACKING_RADIUS_SQUARED = VISUAL_TRACKING_RADIUS * VISUAL_TRACKING_RADIUS;
     private static final Map<ServerLevel, List<ActiveCast>> ACTIVE_CASTS = new WeakHashMap<>();
     private static int nextCastId = 1;
+    private static final ResourceKey<DamageType> SPELL_DAMAGE = ResourceKey.create(
+            Registries.DAMAGE_TYPE,
+            Identifier.fromNamespaceAndPath(DisintegrationMod.MOD_ID, "disintegration")
+    );
 
     private SpellManager() {
     }
@@ -51,7 +61,7 @@ public final class SpellManager {
         Vec3 targetCenter = targetBounds.getCenter();
         Vec3 impactPosition = new Vec3(targetCenter.x, targetBounds.minY, targetCenter.z);
         int castId = nextCastId++;
-        ActiveCast cast = new ActiveCast(castId, caster.getUUID(), impactPosition);
+        ActiveCast cast = new ActiveCast(castId, caster.getUUID(), caster.getTeam(), impactPosition);
         casts.add(cast);
 
         Set<ServerPlayer> viewers = viewersForStart(level, caster, target, impactPosition);
@@ -180,13 +190,16 @@ public final class SpellManager {
                         && !candidate.isSpectator()
         );
         ServerPlayer caster = level.getServer().getPlayerList().getPlayer(cast.casterId);
+        Holder<DamageType> damageType = level.registryAccess()
+                .lookupOrThrow(Registries.DAMAGE_TYPE)
+                .getOrThrow(SPELL_DAMAGE);
         DamageSource source = caster != null
-                ? level.damageSources().indirectMagic(caster, caster)
-                : level.damageSources().magic();
+                ? new DamageSource(damageType, caster, caster)
+                : new DamageSource(damageType);
         List<Integer> affectedEntityIds = new ArrayList<>();
         for (LivingEntity candidate : candidates) {
-            // Without an online caster, PvP rules cannot be checked, so spare players.
-            if (caster == null && candidate instanceof Player) {
+            // Also spares all players when the caster is offline and PvP cannot be checked.
+            if (SpellProtection.isProtected(caster, cast.casterTeam, candidate)) {
                 continue;
             }
             if (!intersectsImpactCylinder(candidate.getBoundingBox(), center)) {
@@ -239,6 +252,7 @@ public final class SpellManager {
     private static final class ActiveCast {
         private final int castId;
         private final UUID casterId;
+        private final PlayerTeam casterTeam;
         private final Vec3 impactPosition;
         private final Set<UUID> viewerIds = new HashSet<>();
         private final Set<UUID> currentViewerIds = new HashSet<>();
@@ -246,9 +260,10 @@ public final class SpellManager {
         private int age;
         private boolean impacted;
 
-        private ActiveCast(int castId, UUID casterId, Vec3 impactPosition) {
+        private ActiveCast(int castId, UUID casterId, PlayerTeam casterTeam, Vec3 impactPosition) {
             this.castId = castId;
             this.casterId = casterId;
+            this.casterTeam = casterTeam;
             this.impactPosition = impactPosition;
         }
 
