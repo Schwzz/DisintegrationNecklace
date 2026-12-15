@@ -25,7 +25,6 @@ import net.minecraft.world.phys.Vec3;
 import static com.disintegration.DisintegrationMod.MOD_ID;
 
 public final class SpellVisuals {
-    private static final long TICK_NANOS = 50_000_000L;
     private static final float LIFETIME_TICKS = 82.0F;
     private static final int IMPACT_TICK = 50;
     private static final double PILLAR_HEIGHT = 48.0;
@@ -45,41 +44,64 @@ public final class SpellVisuals {
     private SpellVisuals() {
     }
 
-    public static void begin(int castId, long startGameTime, double impactX, double impactY, double impactZ, ClientLevel level) {
+    public static void synchronize(int castId, int ageTicks, double impactX, double impactY, double impactZ, ClientLevel level) {
         if (level == null) {
             return;
         }
-        long now = System.nanoTime();
-        float ageAtReceive = Math.max(0.0F, (float) (level.getGameTime() - startGameTime));
-        EFFECTS.add(new ActiveEffect(
-                level,
-                castId,
-                new Vec3(impactX, impactY, impactZ),
-                ageAtReceive,
-                now
-        ));
+        ActiveEffect effect = findEffect(castId, level);
+        int synchronizedAge = Math.max(0, ageTicks);
+        if (effect == null) {
+            if (synchronizedAge < LIFETIME_TICKS) {
+                EFFECTS.add(new ActiveEffect(
+                        level,
+                        castId,
+                        new Vec3(impactX, impactY, impactZ),
+                        synchronizedAge
+                ));
+            }
+        } else {
+            effect.ageTicks = Math.max(effect.ageTicks, synchronizedAge);
+        }
     }
 
-    public static void impact(int castId, List<Integer> entityIds, ClientLevel level) {
+    public static void impact(
+            int castId,
+            int ageTicks,
+            double impactX,
+            double impactY,
+            double impactZ,
+            List<Integer> entityIds,
+            ClientLevel level
+    ) {
         if (level == null) {
             return;
         }
 
-        for (ActiveEffect effect : EFFECTS) {
-            if (effect.level != level || effect.castId != castId || effect.impacted) {
-                continue;
-            }
-            effect.impacted = true;
-            for (int entityId : entityIds) {
-                Entity entity = level.getEntity(entityId);
-                if (entity instanceof LivingEntity living) {
-                    effect.targets.add(new TargetVisual(living));
-                } else {
-                    effect.targets.add(new TargetVisual(entityId, effect.impactPosition, 0.42, 1.0, false));
-                }
-            }
+        synchronize(castId, ageTicks, impactX, impactY, impactZ, level);
+        ActiveEffect effect = findEffect(castId, level);
+        if (effect == null || effect.impacted) {
             return;
         }
+
+        effect.ageTicks = Math.max(effect.ageTicks, ageTicks);
+        effect.impacted = true;
+        for (int entityId : entityIds) {
+            Entity entity = level.getEntity(entityId);
+            if (entity instanceof LivingEntity living) {
+                effect.targets.add(new TargetVisual(living, effect.ageTicks));
+            } else {
+                effect.targets.add(new TargetVisual(entityId, effect.impactPosition, 0.42, 1.0, false, effect.ageTicks));
+            }
+        }
+    }
+
+    private static ActiveEffect findEffect(int castId, ClientLevel level) {
+        for (ActiveEffect effect : EFFECTS) {
+            if (effect.level == level && effect.castId == castId) {
+                return effect;
+            }
+        }
+        return null;
     }
 
     public static void rememberLivingState(EntityRenderState state, int entityId) {
@@ -93,14 +115,12 @@ public final class SpellVisuals {
             return 0.0F;
         }
 
-        long now = System.nanoTime();
         float progress = 0.0F;
         for (ActiveEffect effect : EFFECTS) {
-            if (effect.level != currentLevel || !effect.impacted) {
+            if (effect.level != currentLevel || !effect.impacted || effect.ageTicks >= LIFETIME_TICKS) {
                 continue;
             }
-            float spellAge = effect.ageTicks(now);
-            float age = effect.impactAgeTicks(spellAge);
+            float age = effect.impactAgeTicks();
             if (age < 0.0F) {
                 continue;
             }
@@ -108,7 +128,7 @@ public final class SpellVisuals {
                 if (target.entityId != entityId) {
                     continue;
                 }
-                float dissolve = smoothstep(age / 32.0F);
+                float dissolve = smoothstep(age / 18.0F);
                 if (target.resilient) {
                     dissolve *= 0.62F;
                 }
@@ -128,19 +148,18 @@ public final class SpellVisuals {
             return;
         }
 
-        long now = System.nanoTime();
         Vec3 cameraPosition = client.gameRenderer.mainCamera().position();
         Iterator<ActiveEffect> iterator = EFFECTS.iterator();
         while (iterator.hasNext()) {
             ActiveEffect effect = iterator.next();
-            float age = effect.ageTicks(now);
+            float age = effect.ageTicks;
             if (effect.level != level || age >= LIFETIME_TICKS) {
                 iterator.remove();
                 continue;
             }
 
-            updateTargets(level, effect.targets);
-            float impactAge = effect.impactAgeTicks(age);
+            updateTargets(level, effect);
+            float impactAge = effect.impactAgeTicks();
             Vec3 center = effect.impactPosition;
             List<TargetVisual> targets = effect.targets;
             float visualAge = age;
@@ -160,11 +179,16 @@ public final class SpellVisuals {
         }
     }
 
-    private static void updateTargets(ClientLevel level, List<TargetVisual> targets) {
-        for (TargetVisual target : targets) {
+    private static void updateTargets(ClientLevel level, ActiveEffect effect) {
+        Iterator<TargetVisual> iterator = effect.targets.iterator();
+        while (iterator.hasNext()) {
+            TargetVisual target = iterator.next();
             Entity entity = level.getEntity(target.entityId);
             if (entity instanceof LivingEntity living) {
                 target.update(living);
+                target.wasLoaded = true;
+            } else if (target.wasLoaded || effect.ageTicks - target.createdAtAge > 4) {
+                iterator.remove();
             }
         }
     }
@@ -224,27 +248,27 @@ public final class SpellVisuals {
                 warningStrength * 0.54F);
 
         if (impactAge >= 0.0F) {
-            float flash = 1.0F - smoothstep(impactAge / 6.0F);
+            float flash = 1.0F - smoothstep(impactAge / 8.0F);
             float waveFade = 1.0F - smoothstep(impactAge / 27.0F);
-            double waveRadius = 1.0 + impactAge * 0.42;
+            double waveRadius = 1.25 + impactAge * 0.5;
             drawSeal(pose, buffer, ground.add(0.0, 0.025, 0.0), UP, EAST, SOUTH,
                     2.2F + impactAge * 0.68F, age * 0.11F, flash * 0.9F, 255, 255, 250);
-            drawRing(pose, buffer, ground.add(0.0, 0.028, 0.0), waveRadius, 0.15,
-                    waveFade * 0.86F, 255, 238, 175);
-            drawRing(pose, buffer, ground.add(0.0, 0.034, 0.0), waveRadius * 0.72, 0.08,
-                    waveFade * 0.68F, 255, 255, 243);
-            drawRing(pose, buffer, ground.add(0.0, 0.04, 0.0), waveRadius * 0.42, 0.045,
-                    waveFade * 0.45F, 205, 177, 232);
+            drawRing(pose, buffer, ground.add(0.0, 0.028, 0.0), waveRadius, 0.19,
+                    waveFade * 0.98F, 255, 232, 150);
+            drawRing(pose, buffer, ground.add(0.0, 0.034, 0.0), waveRadius * 0.72, 0.095,
+                    waveFade * 0.78F, 255, 255, 245);
+            drawRing(pose, buffer, ground.add(0.0, 0.04, 0.0), waveRadius * 0.42, 0.055,
+                    waveFade * 0.48F, 205, 177, 232);
 
-            for (int i = 0; i < 16; i++) {
-                double angle = i * Math.PI * 2.0 / 16.0;
+            for (int i = 0; i < 24; i++) {
+                double angle = i * Math.PI * 2.0 / 24.0;
                 double cosine = Math.cos(angle);
                 double sine = Math.sin(angle);
                 Vec3 radial = new Vec3(cosine, 0.0, sine);
                 Vec3 tangent = new Vec3(sine, 0.0, -cosine);
                 Vec3 rayCenter = ground.add(radial.scale(waveRadius * 0.72)).add(0.0, 0.05, 0.0);
-                emitRect(buffer, pose, rayCenter, UP, tangent, radial, 0.055, 0.55 + impactAge * 0.025,
-                        0.0F, 255, 236, 182, toAlpha(flash * 0.82F));
+                emitRect(buffer, pose, rayCenter, UP, tangent, radial, 0.075, 0.72 + impactAge * 0.04,
+                        0.0F, 255, 236, 182, toAlpha(flash * 0.9F));
             }
         }
     }
@@ -365,9 +389,10 @@ public final class SpellVisuals {
             return;
         }
 
-        float rise = smoothstep(impactAge / 24.0F);
+        float rise = smoothstep(impactAge / 18.0F);
+        float dissolveFront = smoothstep(impactAge / 18.0F);
         float buildup = smoothstep(impactAge / 8.0F);
-        float fade = 1.0F - smoothstep((impactAge - 23.0F) / 9.0F);
+        float fade = 1.0F - smoothstep((impactAge - 13.0F) / 7.0F);
         for (TargetVisual target : targets) {
             float strength = fade * (target.resilient ? 0.68F : 1.0F);
             if (strength <= 0.005F) {
@@ -375,22 +400,27 @@ public final class SpellVisuals {
             }
 
             double baseY = target.center.y - target.height * 0.5 + 0.035;
+            double frontY = baseY + target.height * dissolveFront;
             Vec3 base = new Vec3(target.center.x, baseY, target.center.z);
             drawRing(pose, buffer, base, target.radius * (0.84 + buildup * 0.28) + rise * 0.44,
                     0.085, strength * 0.82F, 255, 220, 133);
             drawRing(pose, buffer, base.add(0.0, 0.018, 0.0), target.radius * 0.58 + rise * 0.24,
                     0.045, strength * 0.62F, 255, 255, 246);
 
-            for (int i = 0; i < 22; i++) {
+            for (int i = 0; i < 28; i++) {
                 double angle = i * 2.399963229728653 + impactAge * (0.045 + (i % 3) * 0.008);
-                double radius = target.radius * (0.45 + (i % 5) * 0.1) + rise * (0.45 + impactAge * 0.04);
-                double vertical = ((i % 6) / 5.0) * target.height
-                        + rise * (0.45 + (i % 4) * 0.13) + impactAge * 0.025;
+                double radius = target.radius * (0.32 + (i % 5) * 0.11) + rise * (0.55 + impactAge * 0.045);
+                double edgeOffset = ((i % 7) - 3) * target.height * 0.045;
+                double vertical = Math.max(
+                        baseY + 0.04,
+                        Math.min(baseY + target.height - 0.04,
+                                frontY + edgeOffset + rise * (0.12 + (i % 4) * 0.07))
+                );
                 double cosine = Math.cos(angle);
                 double sine = Math.sin(angle);
                 Vec3 center = new Vec3(
                         target.center.x + cosine * radius,
-                        target.center.y - target.height * 0.4 + vertical,
+                        vertical,
                         target.center.z + sine * radius
                 );
                 Vec3 normal = new Vec3(cosine, 0.0, sine);
@@ -432,8 +462,8 @@ public final class SpellVisuals {
                         255, 255, 250, toAlpha(impactFlash * 0.72F));
             }
 
-            float finalBurst = smoothstep((impactAge - 18.0F) / 5.0F)
-                    * (1.0F - smoothstep((impactAge - 25.0F) / 5.0F));
+            float finalBurst = smoothstep((impactAge - 13.0F) / 3.0F)
+                    * (1.0F - smoothstep((impactAge - 18.0F) / 2.0F));
             if (finalBurst > 0.005F) {
                 Vec3 burstCenter = target.center.add(0.0, target.height * 0.12, 0.0);
                 emitQuad(buffer, pose, burstCenter, UP, EAST, SOUTH,
@@ -641,47 +671,57 @@ public final class SpellVisuals {
         private final ClientLevel level;
         private final int castId;
         private final Vec3 impactPosition;
-        private final float ageAtReceiveTicks;
-        private final long receivedNanos;
         private final List<TargetVisual> targets = new ArrayList<>();
+        private int ageTicks;
         private boolean impacted;
 
-        private ActiveEffect(ClientLevel level, int castId, Vec3 impactPosition, float ageAtReceiveTicks, long receivedNanos) {
+        private ActiveEffect(ClientLevel level, int castId, Vec3 impactPosition, int ageTicks) {
             this.level = level;
             this.castId = castId;
             this.impactPosition = impactPosition;
-            this.ageAtReceiveTicks = ageAtReceiveTicks;
-            this.receivedNanos = receivedNanos;
+            this.ageTicks = ageTicks;
         }
 
-        private float ageTicks(long now) {
-            return this.ageAtReceiveTicks + (now - this.receivedNanos) / (float) TICK_NANOS;
-        }
-
-        private float impactAgeTicks(float spellAge) {
-            return spellAge - IMPACT_TICK;
+        private float impactAgeTicks() {
+            return this.ageTicks - IMPACT_TICK;
         }
     }
 
     private static final class TargetVisual {
         private final int entityId;
+        private final int createdAtAge;
         private Vec3 center;
         private double radius;
         private double height;
         private boolean resilient;
+        private boolean wasLoaded;
 
-        private TargetVisual(LivingEntity entity) {
+        private TargetVisual(LivingEntity entity, int createdAtAge) {
             this(entity.getId(), entity.getBoundingBox().getCenter(), entityRadius(entity.getBoundingBox()),
                     entity.getBoundingBox().maxY - entity.getBoundingBox().minY,
-                    entity.getMaxHealth() >= 200.0F);
+                    entity.getMaxHealth() >= 200.0F, createdAtAge, true);
         }
 
-        private TargetVisual(int entityId, Vec3 center, double radius, double height, boolean resilient) {
+        private TargetVisual(int entityId, Vec3 center, double radius, double height, boolean resilient, int createdAtAge) {
+            this(entityId, center, radius, height, resilient, createdAtAge, false);
+        }
+
+        private TargetVisual(
+                int entityId,
+                Vec3 center,
+                double radius,
+                double height,
+                boolean resilient,
+                int createdAtAge,
+                boolean wasLoaded
+        ) {
             this.entityId = entityId;
+            this.createdAtAge = createdAtAge;
             this.center = center;
             this.radius = radius;
             this.height = height;
             this.resilient = resilient;
+            this.wasLoaded = wasLoaded;
         }
 
         private void update(LivingEntity entity) {

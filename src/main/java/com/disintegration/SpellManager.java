@@ -6,12 +6,12 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.WeakHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -25,6 +25,7 @@ public final class SpellManager {
     private static final double IMPACT_RADIUS = 5.5;
     private static final double PILLAR_HEIGHT = 48.0;
     private static final double VISUAL_TRACKING_RADIUS = 12.5;
+    private static final double VISUAL_TRACKING_RADIUS_SQUARED = VISUAL_TRACKING_RADIUS * VISUAL_TRACKING_RADIUS;
     private static final Map<ServerLevel, List<ActiveCast>> ACTIVE_CASTS = new WeakHashMap<>();
     private static int nextCastId = 1;
 
@@ -33,6 +34,7 @@ public final class SpellManager {
 
     public static void initialize() {
         PayloadTypeRegistry.clientboundPlay().register(SpellImpactPayload.TYPE, SpellImpactPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SpellTimelinePayload.TYPE, SpellTimelinePayload.CODEC);
         ServerTickEvents.END_LEVEL_TICK.register(SpellManager::tickLevel);
     }
 
@@ -48,19 +50,15 @@ public final class SpellManager {
         Vec3 targetCenter = targetBounds.getCenter();
         Vec3 impactPosition = new Vec3(targetCenter.x, targetBounds.minY, targetCenter.z);
         int castId = nextCastId++;
-        ActiveCast cast = new ActiveCast(castId, caster.getId(), target, impactPosition);
+        ActiveCast cast = new ActiveCast(castId, caster.getId(), impactPosition);
         casts.add(cast);
 
-        SpellStartPayload payload = new SpellStartPayload(
-                castId,
-                level.getGameTime(),
-                impactPosition.x,
-                impactPosition.y,
-                impactPosition.z
-        );
         Set<ServerPlayer> viewers = viewersForStart(level, caster, target, impactPosition);
         for (ServerPlayer viewer : viewers) {
-            ServerPlayNetworking.send(viewer, payload);
+            UUID viewerId = viewer.getUUID();
+            cast.viewerIds.add(viewerId);
+            cast.currentViewerIds.add(viewerId);
+            sendStart(viewer, cast);
         }
         return true;
     }
@@ -71,42 +69,57 @@ public final class SpellManager {
             LivingEntity target,
             Vec3 impactPosition
     ) {
-        Set<ServerPlayer> viewers = new HashSet<>(PlayerLookup.tracking(caster));
+        Set<ServerPlayer> viewers = new HashSet<>();
+        for (ServerPlayer viewer : PlayerLookup.level(level)) {
+            if (viewer.distanceToSqr(impactPosition) <= VISUAL_TRACKING_RADIUS_SQUARED) {
+                viewers.add(viewer);
+            }
+        }
+        viewers.addAll(PlayerLookup.tracking(caster));
         viewers.addAll(PlayerLookup.tracking(target));
-        addAreaViewers(viewers, level, impactPosition, VISUAL_TRACKING_RADIUS);
         if (caster instanceof ServerPlayer serverCaster) {
             viewers.add(serverCaster);
         }
         return viewers;
     }
 
-    private static Set<ServerPlayer> viewersForImpact(ServerLevel level, ActiveCast cast) {
-        Set<ServerPlayer> viewers = new HashSet<>(PlayerLookup.tracking(cast.target));
-        addAreaViewers(viewers, level, cast.impactPosition, IMPACT_RADIUS + 1.0);
+    private static Set<ServerPlayer> viewersForCast(ServerLevel level, ActiveCast cast) {
+        Set<ServerPlayer> viewers = new HashSet<>();
+        for (ServerPlayer viewer : PlayerLookup.level(level)) {
+            if (cast.viewerIds.contains(viewer.getUUID())
+                    || viewer.distanceToSqr(cast.impactPosition) <= VISUAL_TRACKING_RADIUS_SQUARED) {
+                viewers.add(viewer);
+            }
+        }
         return viewers;
     }
 
-    private static void addAreaViewers(
-            Set<ServerPlayer> viewers,
-            ServerLevel level,
-            Vec3 center,
-            double radius
-    ) {
-        viewers.addAll(PlayerLookup.tracking(
-                level,
-                BlockPos.containing(center.x - radius, center.y, center.z - radius)
-        ));
-        viewers.addAll(PlayerLookup.tracking(
-                level,
-                BlockPos.containing(center.x - radius, center.y, center.z + radius)
-        ));
-        viewers.addAll(PlayerLookup.tracking(
-                level,
-                BlockPos.containing(center.x + radius, center.y, center.z - radius)
-        ));
-        viewers.addAll(PlayerLookup.tracking(
-                level,
-                BlockPos.containing(center.x + radius, center.y, center.z + radius)
+    private static Set<ServerPlayer> refreshViewers(ServerLevel level, ActiveCast cast) {
+        Set<ServerPlayer> viewers = viewersForCast(level, cast);
+        Set<UUID> currentViewerIds = new HashSet<>();
+        for (ServerPlayer viewer : viewers) {
+            UUID viewerId = viewer.getUUID();
+            if (cast.viewerIds.add(viewerId) || !cast.currentViewerIds.contains(viewerId)) {
+                sendStart(viewer, cast);
+                if (cast.impacted) {
+                    sendImpact(viewer, cast);
+                }
+            }
+            currentViewerIds.add(viewerId);
+        }
+        cast.currentViewerIds.clear();
+        cast.currentViewerIds.addAll(currentViewerIds);
+        return viewers;
+    }
+
+    private static void sendStart(ServerPlayer viewer, ActiveCast cast) {
+        Vec3 position = cast.impactPosition;
+        ServerPlayNetworking.send(viewer, new SpellStartPayload(
+                cast.castId,
+                cast.age,
+                position.x,
+                position.y,
+                position.z
         ));
     }
 
@@ -120,7 +133,19 @@ public final class SpellManager {
         while (iterator.hasNext()) {
             ActiveCast cast = iterator.next();
             cast.age++;
-            cast.tick(level);
+            Set<ServerPlayer> viewers = refreshViewers(level, cast);
+            cast.tick(level, viewers);
+            Vec3 position = cast.impactPosition;
+            SpellTimelinePayload timeline = new SpellTimelinePayload(
+                    cast.castId,
+                    cast.age,
+                    position.x,
+                    position.y,
+                    position.z
+            );
+            for (ServerPlayer viewer : viewers) {
+                ServerPlayNetworking.send(viewer, timeline);
+            }
             if (cast.age >= SPELL_DURATION_TICKS) {
                 iterator.remove();
             }
@@ -131,7 +156,7 @@ public final class SpellManager {
         }
     }
 
-    private static void impact(ServerLevel level, ActiveCast cast) {
+    private static void impact(ServerLevel level, ActiveCast cast, Set<ServerPlayer> viewers) {
         if (cast.impacted) {
             return;
         }
@@ -171,10 +196,23 @@ public final class SpellManager {
             }
         }
 
-        SpellImpactPayload payload = new SpellImpactPayload(cast.castId, affectedEntityIds);
-        for (ServerPlayer viewer : viewersForImpact(level, cast)) {
-            ServerPlayNetworking.send(viewer, payload);
+        cast.affectedEntityIds = List.copyOf(affectedEntityIds);
+        for (ServerPlayer viewer : viewers) {
+            sendImpact(viewer, cast);
         }
+    }
+
+    private static void sendImpact(ServerPlayer viewer, ActiveCast cast) {
+        Vec3 center = cast.impactPosition;
+        SpellImpactPayload payload = new SpellImpactPayload(
+                cast.castId,
+                cast.age,
+                center.x,
+                center.y,
+                center.z,
+                cast.affectedEntityIds
+        );
+        ServerPlayNetworking.send(viewer, payload);
     }
 
     private static boolean intersectsImpactCylinder(AABB bounds, Vec3 center) {
@@ -192,21 +230,22 @@ public final class SpellManager {
     private static final class ActiveCast {
         private final int castId;
         private final int casterId;
-        private final LivingEntity target;
         private final Vec3 impactPosition;
+        private final Set<UUID> viewerIds = new HashSet<>();
+        private final Set<UUID> currentViewerIds = new HashSet<>();
+        private List<Integer> affectedEntityIds = List.of();
         private int age;
         private boolean impacted;
 
-        private ActiveCast(int castId, int casterId, LivingEntity target, Vec3 impactPosition) {
+        private ActiveCast(int castId, int casterId, Vec3 impactPosition) {
             this.castId = castId;
             this.casterId = casterId;
-            this.target = target;
             this.impactPosition = impactPosition;
         }
 
-        private void tick(ServerLevel level) {
+        private void tick(ServerLevel level, Set<ServerPlayer> viewers) {
             if (this.age == IMPACT_TICK) {
-                impact(level, this);
+                impact(level, this, viewers);
             }
         }
     }
