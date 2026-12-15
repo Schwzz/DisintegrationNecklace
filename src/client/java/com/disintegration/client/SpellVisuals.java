@@ -60,7 +60,7 @@ public final class SpellVisuals {
                 ));
             }
         } else {
-            effect.ageTicks = Math.max(effect.ageTicks, synchronizedAge);
+            effect.advanceTo(synchronizedAge);
         }
     }
 
@@ -83,7 +83,6 @@ public final class SpellVisuals {
             return;
         }
 
-        effect.ageTicks = Math.max(effect.ageTicks, ageTicks);
         effect.impacted = true;
         for (int entityId : entityIds) {
             Entity entity = level.getEntity(entityId);
@@ -132,6 +131,9 @@ public final class SpellVisuals {
                 if (target.resilient) {
                     dissolve *= 0.62F;
                 }
+                if (!target.dead) {
+                    dissolve *= 1.0F - smoothstep((age - 20.0F) / 10.0F);
+                }
                 float shimmer = (float) Math.sin(age * 1.7F + entityId * 0.73F)
                         * 0.035F * (1.0F - dissolve);
                 progress = Math.max(progress, Math.max(0.0F, Math.min(1.0F, dissolve + shimmer)));
@@ -162,7 +164,7 @@ public final class SpellVisuals {
             float impactAge = effect.impactAgeTicks();
             Vec3 center = effect.impactPosition;
             List<TargetVisual> targets = effect.targets;
-            float visualAge = age;
+            float visualAge = effect.visualAge();
             float visualImpactAge = impactAge;
 
             PoseStack poseStack = context.poseStack();
@@ -674,6 +676,7 @@ public final class SpellVisuals {
         private final List<TargetVisual> targets = new ArrayList<>();
         private int ageTicks;
         private boolean impacted;
+        private long syncedAtNanos = System.nanoTime();
 
         private ActiveEffect(ClientLevel level, int castId, Vec3 impactPosition, int ageTicks) {
             this.level = level;
@@ -682,8 +685,21 @@ public final class SpellVisuals {
             this.ageTicks = ageTicks;
         }
 
+        private void advanceTo(int serverAge) {
+            if (serverAge > this.ageTicks) {
+                this.ageTicks = serverAge;
+                this.syncedAtNanos = System.nanoTime();
+            }
+        }
+
+        // Server tick plus the fraction of a 50 ms tick since it arrived.
+        private float visualAge() {
+            float partial = (System.nanoTime() - this.syncedAtNanos) / 50_000_000.0F;
+            return this.ageTicks + Math.min(1.0F, partial);
+        }
+
         private float impactAgeTicks() {
-            return this.ageTicks - IMPACT_TICK;
+            return this.visualAge() - IMPACT_TICK;
         }
     }
 
@@ -695,6 +711,7 @@ public final class SpellVisuals {
         private double height;
         private boolean resilient;
         private boolean wasLoaded;
+        private boolean dead;
 
         private TargetVisual(LivingEntity entity, int createdAtAge) {
             this(entity.getId(), entity.getBoundingBox().getCenter(), entityRadius(entity.getBoundingBox()),
@@ -726,6 +743,7 @@ public final class SpellVisuals {
 
         private void update(LivingEntity entity) {
             AABB bounds = entity.getBoundingBox();
+            this.dead = entity.isDeadOrDying();
             this.center = bounds.getCenter();
             this.radius = entityRadius(bounds);
             this.height = Math.max(0.25, bounds.maxY - bounds.minY);

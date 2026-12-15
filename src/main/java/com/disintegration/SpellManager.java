@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -41,7 +42,7 @@ public final class SpellManager {
     public static boolean start(ServerLevel level, Player caster, LivingEntity target) {
         List<ActiveCast> casts = ACTIVE_CASTS.computeIfAbsent(level, ignored -> new ArrayList<>());
         for (ActiveCast cast : casts) {
-            if (cast.casterId == caster.getId()) {
+            if (cast.casterId.equals(caster.getUUID())) {
                 return false;
             }
         }
@@ -50,7 +51,7 @@ public final class SpellManager {
         Vec3 targetCenter = targetBounds.getCenter();
         Vec3 impactPosition = new Vec3(targetCenter.x, targetBounds.minY, targetCenter.z);
         int castId = nextCastId++;
-        ActiveCast cast = new ActiveCast(castId, caster.getId(), impactPosition);
+        ActiveCast cast = new ActiveCast(castId, caster.getUUID(), impactPosition);
         casts.add(cast);
 
         Set<ServerPlayer> viewers = viewersForStart(level, caster, target, impactPosition);
@@ -173,13 +174,21 @@ public final class SpellManager {
         List<LivingEntity> candidates = level.getEntitiesOfClass(
                 LivingEntity.class,
                 searchArea,
-                candidate -> candidate.getId() != cast.casterId
+                candidate -> !candidate.getUUID().equals(cast.casterId)
                         && candidate.isAlive()
                         && !candidate.isDeadOrDying()
                         && !candidate.isSpectator()
         );
+        ServerPlayer caster = level.getServer().getPlayerList().getPlayer(cast.casterId);
+        DamageSource source = caster != null
+                ? level.damageSources().indirectMagic(caster, caster)
+                : level.damageSources().magic();
         List<Integer> affectedEntityIds = new ArrayList<>();
         for (LivingEntity candidate : candidates) {
+            // Without an online caster, PvP rules cannot be checked, so spare players.
+            if (caster == null && candidate instanceof Player) {
+                continue;
+            }
             if (!intersectsImpactCylinder(candidate.getBoundingBox(), center)) {
                 continue;
             }
@@ -191,7 +200,7 @@ public final class SpellManager {
             } else {
                 damage = maxHealth + 64.0F;
             }
-            if (damage > 0.0F && candidate.hurtServer(level, level.damageSources().magic(), damage)) {
+            if (damage > 0.0F && candidate.hurtServer(level, source, damage)) {
                 affectedEntityIds.add(candidate.getId());
             }
         }
@@ -229,7 +238,7 @@ public final class SpellManager {
 
     private static final class ActiveCast {
         private final int castId;
-        private final int casterId;
+        private final UUID casterId;
         private final Vec3 impactPosition;
         private final Set<UUID> viewerIds = new HashSet<>();
         private final Set<UUID> currentViewerIds = new HashSet<>();
@@ -237,7 +246,7 @@ public final class SpellManager {
         private int age;
         private boolean impacted;
 
-        private ActiveCast(int castId, int casterId, Vec3 impactPosition) {
+        private ActiveCast(int castId, UUID casterId, Vec3 impactPosition) {
             this.castId = castId;
             this.casterId = casterId;
             this.impactPosition = impactPosition;

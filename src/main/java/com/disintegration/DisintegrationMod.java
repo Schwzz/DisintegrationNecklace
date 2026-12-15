@@ -19,7 +19,9 @@ public final class DisintegrationMod implements ModInitializer {
 
         LootTableEvents.MODIFY_DROPS.register((holder, context, drops) -> {
             Entity source = context.getOptional(LootContextParams.THIS_ENTITY);
-            if (source != null && source.getType() == EntityTypes.WITHER) {
+            // Block drops also set THIS_ENTITY (the breaker); only deaths have a damage source.
+            if (source != null && source.getType() == EntityTypes.WITHER
+                    && context.getOptional(LootContextParams.DAMAGE_SOURCE) != null) {
                 drops.add(new ItemStack(ModItems.DISINTEGRATION_NECKLACE));
             }
         });

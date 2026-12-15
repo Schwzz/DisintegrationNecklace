@@ -13,6 +13,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
@@ -39,7 +40,8 @@ public final class DisintegrationNecklaceItem extends Item {
 
         Vec3 start = player.getEyePosition();
         Vec3 fullRangeEnd = start.add(player.getLookAngle().normalize().scale(RANGE));
-        HitResult blockHit = player.pick(RANGE, 1.0F, false);
+        HitResult blockHit = level.clip(new ClipContext(
+                start, fullRangeEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player));
         Vec3 end = blockHit.getType() == HitResult.Type.BLOCK ? blockHit.getLocation() : fullRangeEnd;
         double maxDistanceSquared = start.distanceToSqr(end);
         if (maxDistanceSquared <= 0.01) {
